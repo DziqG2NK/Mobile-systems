@@ -1,10 +1,4 @@
-export type RewardPoint = {
-  id: string;
-  name: string;
-  latitude: number;
-  longitude: number;
-  reward: number;
-};
+import { RewardPoint } from "../types/reward";
 
 export const REWARD_RADIUS_M = 50;
 
