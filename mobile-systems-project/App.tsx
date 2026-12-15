@@ -12,10 +12,10 @@ import { HomeScreen } from "./src/screens/HomeScreen";
 import { PlaceholderScreen } from "./src/screens/PlaceholderScreen";
 import { GameProvider, useGame } from "./src/state/GameContext";
 import MapScreen from "./src/screens/MapScreen";
+import ItemScreen from "./src/screens/ItemScreen";
 
 const Tab = createBottomTabNavigator();
 
-const InventoryScreen = () => <PlaceholderScreen title="Items" />;
 const BattleScreen = () => <PlaceholderScreen title="Battle" />;
 
 function AppContent() {
@@ -63,7 +63,7 @@ function AppContent() {
         />
         <Tab.Screen
           name="Items"
-          component={InventoryScreen}
+          component={ItemScreen}
           options={{
             tabBarIcon: ({ color, size }) => (
               <Ionicons name="bag" color={color} size={size} />
