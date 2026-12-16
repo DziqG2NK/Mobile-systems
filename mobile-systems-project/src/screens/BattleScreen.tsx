@@ -1,4 +1,9 @@
-import { useFocusEffect, useNavigation } from '@react-navigation/native';
+import {
+  NavigationProp,
+  ParamListBase,
+  useFocusEffect,
+  useNavigation,
+} from '@react-navigation/native';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
@@ -18,14 +23,16 @@ import { useLeaveGuard } from '../state/LeaveGuard';
 
 type Fighter = { name: string; health: number; maxHealth: number };
 type Attack = { name: string; damage: number };
+type EnemyAttack = { name: string; minDamage: number; maxDamage: number };
 type Turn = 'player' | 'enemy';
 type BattleState = {
   player: Fighter;
   enemy: Fighter;
   turn: Turn;
-  lastEnemyAttack: Attack | null;
   // Ostatnie trafienie w zwierzaka (nowe id przy każdym ciosie) - steruje efektem "-X" nad sprite'em.
   playerHit: DamageHit | null;
+  // To samo dla przeciwnika (efekt "-X" nad jego sprite'em).
+  enemyHit: DamageHit | null;
 };
 
 const SPRITE_SIZE = 150;
@@ -37,16 +44,25 @@ const ATTACKS: Attack[] = [
   { name: 'Attack 4', damage: 30 },
 ];
 
-// Ataki przeciwnika. Żeby dodać kolejny, wystarczy dopisać wpis do tej listy.
-const ENEMY_ATTACKS: Attack[] = [{ name: 'Enemy attack', damage: 20 }];
+// Ataki przeciwnika: siła losowana z przedziału [minDamage, maxDamage].
+// Średnio ok. 18, czyli nieco poniżej mojego drugiego najmocniejszego (Attack 3 = 20).
+// Żeby dodać kolejny atak, wystarczy dopisać wpis do tej listy.
+const ENEMY_ATTACKS: EnemyAttack[] = [{ name: 'Enemy attack', minDamage: 14, maxDamage: 22 }];
 
 // Opóźnienie przed odpowiedzią przeciwnika (ms), żeby gracz zdążył zobaczyć swój cios.
 const ENEMY_TURN_DELAY_MS = 900;
 
-// Jedyne miejsce, w którym przeciwnik wybiera atak. Teraz losuje z listy,
-// później można tu wstawić dowolną logikę (np. zależną od zdrowia).
+// Opóźnienie przed oknem po walce (ms), żeby było widać ostatni cios.
+const RESULT_DELAY_MS = 900;
+
+function randomInt(min: number, max: number): number {
+  return Math.floor(min + Math.random() * (max - min + 1));
+}
+
+// Jedyne miejsce, w którym przeciwnik wybiera atak i losuje jego siłę.
 function pickEnemyAttack(_enemy: Fighter, _player: Fighter): Attack {
-  return ENEMY_ATTACKS[Math.floor(Math.random() * ENEMY_ATTACKS.length)];
+  const attack = ENEMY_ATTACKS[Math.floor(Math.random() * ENEMY_ATTACKS.length)];
+  return { name: attack.name, damage: randomInt(attack.minDamage, attack.maxDamage) };
 }
 
 function applyDamage(fighter: Fighter, amount: number): Fighter {
@@ -56,12 +72,13 @@ function applyDamage(fighter: Fighter, amount: number): Fighter {
 export function BattleScreen() {
   const { animal } = useGame();
   const db = useSQLiteContext();
-  const navigation = useNavigation();
+  const navigation = useNavigation<NavigationProp<ParamListBase>>();
   const guardRef = useLeaveGuard();
 
   const [battle, setBattle] = useState<BattleState | null>(null);
   const [starting, setStarting] = useState(false);
   const [confirmVisible, setConfirmVisible] = useState(false);
+  const [resultVisible, setResultVisible] = useState(false);
 
   const pendingRef = useRef<(() => void) | null>(null);
   const sessionRef = useRef(0);
@@ -73,6 +90,7 @@ export function BattleScreen() {
         setBattle(null);
         setStarting(false);
         setConfirmVisible(false);
+        setResultVisible(false);
         pendingRef.current = null;
       };
     }, [])
@@ -93,8 +111,8 @@ export function BattleScreen() {
       player: { name: animal.name, health: animal.health, maxHealth: animal.health },
       enemy: { name: opponent.name, health: opponent.health, maxHealth: opponent.health },
       turn: 'player',
-      lastEnemyAttack: null,
       playerHit: null,
+      enemyHit: null,
     });
   };
 
@@ -107,6 +125,7 @@ export function BattleScreen() {
         ...prev,
         enemy: applyDamage(prev.enemy, attack.damage),
         turn: 'enemy',
+        enemyHit: { id: (prev.enemyHit?.id ?? 0) + 1, amount: attack.damage },
       };
     });
   };
@@ -128,7 +147,6 @@ export function BattleScreen() {
           ...prev,
           player: applyDamage(prev.player, attack.damage),
           turn: 'player',
-          lastEnemyAttack: attack,
           playerHit: { id: (prev.playerHit?.id ?? 0) + 1, amount: attack.damage },
         };
       });
@@ -136,6 +154,16 @@ export function BattleScreen() {
 
     return () => clearTimeout(id);
   }, [enemyTurn]);
+
+  // Po zakończonej walce pokazujemy okno z wyborem (z małym opóźnieniem).
+  useEffect(() => {
+    if (!finished) {
+      setResultVisible(false);
+      return;
+    }
+    const id = setTimeout(() => setResultVisible(true), RESULT_DELAY_MS);
+    return () => clearTimeout(id);
+  }, [finished]);
 
   const askToLeave = useCallback((proceed: () => void) => {
     pendingRef.current = proceed;
@@ -167,6 +195,17 @@ export function BattleScreen() {
   const stay = () => {
     pendingRef.current = null;
     setConfirmVisible(false);
+  };
+
+  const backToBase = () => {
+    setResultVisible(false);
+    navigation.navigate('Home');
+  };
+
+  const tryAgain = () => {
+    setResultVisible(false);
+    setBattle(null);
+    startBattle();
   };
 
   if (!battle) {
@@ -209,24 +248,23 @@ export function BattleScreen() {
             damageHit={battle.playerHit}
           />
         </View>
-        {/* Prawa strona: miejsce na przeciwnika */}
-        <View style={styles.stage} />
+        {/* Przeciwnik: na razie ten sam skin co mój zwierzak */}
+        <View style={styles.stage}>
+          <AnimalSprite
+            size={SPRITE_SIZE}
+            sleepEnabled={false}
+            interactive={false}
+            damageHit={battle.enemyHit}
+          />
+        </View>
       </View>
 
       <View style={styles.info}>
         <Text style={styles.title}>Battle is HERE!</Text>
 
-        {finished ? (
-          <Text style={styles.title}>{playerWon ? 'Victory!' : 'You lost...'}</Text>
-        ) : (
+        {!finished && (
           <Text style={styles.subtitle}>
             {battle.turn === 'player' ? 'Your turn' : `${battle.enemy.name} is attacking...`}
-          </Text>
-        )}
-
-        {battle.lastEnemyAttack && (
-          <Text style={styles.log}>
-            {battle.enemy.name} used {battle.lastEnemyAttack.name} (-{battle.lastEnemyAttack.damage} HP)
           </Text>
         )}
       </View>
@@ -249,6 +287,7 @@ export function BattleScreen() {
         ))}
       </View>
 
+      {/* Ucieczka w trakcie walki */}
       <Modal transparent animationType="fade" visible={confirmVisible} onRequestClose={stay}>
         <View style={styles.backdrop}>
           <View style={styles.dialog}>
@@ -259,6 +298,31 @@ export function BattleScreen() {
               </Pressable>
               <Pressable style={[styles.dialogButton, styles.yesButton]} onPress={confirmLeave}>
                 <Text style={styles.yesText}>Yes</Text>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Po zakończonej walce */}
+      <Modal
+        transparent
+        animationType="fade"
+        visible={resultVisible}
+        onRequestClose={() => {}}
+      >
+        <View style={styles.backdrop}>
+          <View style={styles.dialog}>
+            <Text style={[styles.resultTitle, playerWon ? styles.resultWon : styles.resultLost]}>
+              {playerWon ? 'Victory!' : 'Lost...'}
+            </Text>
+            <Text style={styles.dialogText}>Do you want to try again?</Text>
+            <View style={styles.dialogButtons}>
+              <Pressable style={[styles.dialogButton, styles.noButton]} onPress={backToBase}>
+                <Text style={styles.noText}>Back to base</Text>
+              </Pressable>
+              <Pressable style={[styles.dialogButton, styles.tryButton]} onPress={tryAgain}>
+                <Text style={styles.yesText}>Try again</Text>
               </Pressable>
             </View>
           </View>
@@ -295,7 +359,6 @@ const styles = StyleSheet.create({
   info: { alignItems: 'center', gap: 8, paddingVertical: 12 },
   title: { fontSize: 20, fontWeight: '600' },
   subtitle: { fontSize: 16, fontWeight: '500' },
-  log: { fontSize: 14, color: '#6b6b7b' },
 
   panel: {
     flexDirection: 'row',
@@ -326,10 +389,14 @@ const styles = StyleSheet.create({
   },
   dialog: { backgroundColor: 'white', borderRadius: 16, padding: 24, width: '80%', gap: 20 },
   dialogText: { fontSize: 18, fontWeight: '600', textAlign: 'center' },
+  resultTitle: { fontSize: 40, fontWeight: '900', textAlign: 'center' },
+  resultWon: { color: '#2fb344' },
+  resultLost: { color: '#e5484d' },
   dialogButtons: { flexDirection: 'row', gap: 12 },
   dialogButton: { flex: 1, borderRadius: 10, paddingVertical: 12, alignItems: 'center' },
   noButton: { backgroundColor: '#e6e6ee' },
   noText: { fontWeight: '600', color: '#1e1e2e' },
   yesButton: { backgroundColor: '#e5484d' },
+  tryButton: { backgroundColor: '#1e1e2e' },
   yesText: { fontWeight: '600', color: 'white' },
 });
