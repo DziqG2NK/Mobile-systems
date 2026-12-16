@@ -10,6 +10,7 @@ import {
   Text,
   View,
 } from 'react-native';
+import { AnimalSprite, DamageHit } from '../components/AnimalSprite';
 import { HealthBar } from '../components/HealthBar';
 import { getOpponent } from '../db/database';
 import { useGame } from '../state/GameContext';
@@ -23,7 +24,11 @@ type BattleState = {
   enemy: Fighter;
   turn: Turn;
   lastEnemyAttack: Attack | null;
+  // Ostatnie trafienie w zwierzaka (nowe id przy każdym ciosie) - steruje efektem "-X" nad sprite'em.
+  playerHit: DamageHit | null;
 };
+
+const SPRITE_SIZE = 150;
 
 const ATTACKS: Attack[] = [
   { name: 'Attack 1', damage: 10 },
@@ -89,6 +94,7 @@ export function BattleScreen() {
       enemy: { name: opponent.name, health: opponent.health, maxHealth: opponent.health },
       turn: 'player',
       lastEnemyAttack: null,
+      playerHit: null,
     });
   };
 
@@ -123,6 +129,7 @@ export function BattleScreen() {
           player: applyDamage(prev.player, attack.damage),
           turn: 'player',
           lastEnemyAttack: attack,
+          playerHit: { id: (prev.playerHit?.id ?? 0) + 1, amount: attack.damage },
         };
       });
     }, ENEMY_TURN_DELAY_MS);
@@ -193,7 +200,20 @@ export function BattleScreen() {
         </View>
       </View>
 
-      <View style={styles.center}>
+      <View style={styles.arena}>
+        <View style={styles.stage}>
+          <AnimalSprite
+            size={SPRITE_SIZE}
+            sleepEnabled={false}
+            interactive={false}
+            damageHit={battle.playerHit}
+          />
+        </View>
+        {/* Prawa strona: miejsce na przeciwnika */}
+        <View style={styles.stage} />
+      </View>
+
+      <View style={styles.info}>
         <Text style={styles.title}>Battle is HERE!</Text>
 
         {finished ? (
@@ -270,7 +290,9 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   half: { flex: 1 },
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12 },
+  arena: { flex: 1, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 8 },
+  stage: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  info: { alignItems: 'center', gap: 8, paddingVertical: 12 },
   title: { fontSize: 20, fontWeight: '600' },
   subtitle: { fontSize: 16, fontWeight: '500' },
   log: { fontSize: 14, color: '#6b6b7b' },
