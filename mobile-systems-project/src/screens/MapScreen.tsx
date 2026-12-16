@@ -1,9 +1,12 @@
-import { Modal, TouchableOpacity, View, Text } from "react-native";
+import { TouchableOpacity, View, Text } from "react-native";
 import MapView, { Circle, Marker, PROVIDER_DEFAULT } from "react-native-maps";
 import * as Location from "expo-location";
 import React, { useEffect, useRef, useState } from "react";
-import { POINTS, type RewardPoint, REWARD_RADIUS_M } from "../data/location";
+import { POINTS, REWARD_RADIUS_M } from "../data/location";
+
 import { distanceMeters } from "../utils/distance";
+import { RewardPoint } from "../types/reward";
+import NearbyRewardModal from "../components/rewards/NearbyRewardModal";
 
 export default function MapScreen() {
   const [userPos, setUserPos] = useState<Location.LocationObjectCoords | null>(
@@ -163,67 +166,11 @@ export default function MapScreen() {
             fontSize: 16,
           }}
         >
-          Symuluj bliskość punktu
+          Go to random point (dev only)
         </Text>
       </TouchableOpacity>
 
-      <Modal transparent animationType="fade" visible={!!nearPoint}>
-        <View
-          style={{
-            flex: 1,
-            backgroundColor: "rgba(0,0,0,0.4)",
-            alignItems: "center",
-            justifyContent: "center",
-          }}
-        >
-          <View
-            style={{
-              backgroundColor: "#fff",
-              borderRadius: 16,
-              padding: 24,
-              width: "80%",
-            }}
-          >
-            <Text
-              style={{
-                fontSize: 20,
-                fontWeight: "700",
-                marginBottom: 8,
-              }}
-            >
-              Jesteś blisko!
-            </Text>
-
-            <Text
-              style={{
-                fontSize: 16,
-                marginBottom: 16,
-              }}
-            >
-              {nearPoint?.name} – możesz odebrać nagrodę: {nearPoint?.reward}
-            </Text>
-
-            <TouchableOpacity
-              style={{
-                backgroundColor: "#007AFF",
-                borderRadius: 8,
-                padding: 12,
-                alignItems: "center",
-              }}
-              onPress={() => setNearPoint(null)}
-            >
-              <Text
-                style={{
-                  color: "#fff",
-                  fontWeight: "600",
-                }}
-              >
-                OK
-              </Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
+      <NearbyRewardModal point={nearPoint} onClose={() => setNearPoint(null)} />
     </View>
   );
 }
